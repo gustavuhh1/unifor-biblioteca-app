@@ -39,6 +39,45 @@ export function StudentProfileScreen() {
     [view.readThisYear, `lidos em ${view.readYear}`],
   ]
 
+const PROFILES: Record<'lucas' | 'marina', Profile> = {
+  lucas: {
+    initials: 'LA',
+    name: 'Lucas Almeida',
+    studentId: '2412858',
+    entryYear: '2024',
+    course: 'Ciência da Computação',
+    loans: '3/10',
+    queues: '2',
+    read: '17',
+    hasFine: false,
+  },
+  marina: {
+    initials: 'MC',
+    name: 'Marina Castro',
+    studentId: '2513320',
+    entryYear: '2025',
+    course: 'Sistemas de Informação',
+    loans: '2/10',
+    queues: '0',
+    read: '9',
+    hasFine: true,
+  },
+}
+
+function ProfileLink({
+  icon,
+  title,
+  onPress,
+  danger = false,
+  last = false,
+}: {
+  icon:
+    'bookmark' | 'fingerprint' | 'clock' | 'bell' | 'moon' | 'info' | 'logout'
+  title: string
+  onPress: () => void
+  danger?: boolean
+  last?: boolean
+}) {
   return (
     <View className="flex-1 bg-surface">
       <AppBar title="Perfil" large />
