@@ -1,16 +1,14 @@
 import { Stack } from 'expo-router'
 
-// Grupo do bibliotecário: as abas ficam em (tabs) e o Perfil abre por cima delas,
-// pelo ícone de usuário do Painel (não é uma aba da barra).
+// Grupo do bibliotecário: as abas ficam em (tabs). O Perfil e o Acervo abrem por
+// cima delas, pelos atalhos do Painel (não são abas da barra). Tela fora da barra
+// precisa ser do Stack: uma aba escondida (`href: null`) não abre por rota.
 export default function LibrarianLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="fine-payment" />
+      <Stack.Screen name="collection-management" />
       <Stack.Screen name="librarian-profile" />
-      <Stack.Screen name="new-book" />
-      <Stack.Screen name="edit-book" />
-      <Stack.Screen name="google-books" />
       <Stack.Screen name="appearance" />
     </Stack>
   )

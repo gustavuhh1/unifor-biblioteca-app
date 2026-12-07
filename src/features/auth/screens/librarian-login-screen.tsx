@@ -1,77 +1,101 @@
 import { useRouter } from 'expo-router'
+import { Controller } from 'react-hook-form'
 import { Image, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Button, TextField } from '@/shared/components'
+import { Button } from '@/shared/components/button'
+import { TextField } from '@/shared/components/text-field'
+import { usePasswordLoginForm } from '../hooks/use-password-login-form'
 
-// B19: apresentação visual do acesso do bibliotecário; autenticação fica para a integração.
+// Login do bibliotecário (B19, RF-AUT-07): matrícula e senha pelo Firebase, sem
+// passkey e sem cadastro. O app abre o Painel pelo perfil que vem de GET /me.
 export function LibrarianLoginScreen() {
   const router = useRouter()
-  const insets = useSafeAreaInsets()
+  const safe = useSafeAreaInsets()
+  const { form, passwordLogin, errorMessage, submit } = usePasswordLoginForm()
 
   return (
     <View className="flex-1 bg-surface">
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="flex-grow justify-center px-5"
         contentContainerStyle={{
-          paddingTop: insets.top + 20,
-          paddingBottom: insets.bottom + 20,
+          flexGrow: 1,
+          justifyContent: 'center',
+          paddingHorizontal: 20,
+          paddingTop: safe.top + 20,
+          paddingBottom: safe.bottom + 24,
+          gap: 16,
         }}
       >
-        <View className="items-center gap-3">
+        <View className="items-center gap-2 pb-6">
           <Image
-            source={require('../../../../assets/unifor-biblioteca-mark.png')}
-            className="h-[92px] w-[84px]"
+            source={require('../../../../assets/logo-unifor.png')}
+            style={{ width: 73, height: 78 }}
             resizeMode="contain"
-            accessibilityLabel="Símbolo Unifor Biblioteca"
           />
-          <Text className="text-center text-hero text-ink">
-            Unifor Biblioteca
-          </Text>
-          <Text className="px-1 text-center text-body text-ink-muted">
-            Acesso do bibliotecário. Entre com a matrícula e a senha
-            pré-cadastradas pela biblioteca.
+          <Text className="text-title-lg text-ink">Unifor Biblioteca</Text>
+          <Text className="text-body text-ink-muted">
+            Acesso do bibliotecário
           </Text>
         </View>
-
-        <View className="mt-10 gap-5">
-          <TextField
-            label="Matrícula"
-            icon="user"
-            inputMode="numeric"
-            keyboardType="number-pad"
-            maxLength={7}
-            defaultValue="1800123"
-            hint="7 dígitos."
-          />
-          <View className="gap-2">
+        {errorMessage ? (
+          <View className="rounded-md border border-danger bg-danger-soft p-3">
+            <Text className="text-label text-danger">{errorMessage}</Text>
+          </View>
+        ) : null}
+        <Controller
+          control={form.control}
+          name="matricula"
+          render={({ field, fieldState }) => (
+            <TextField
+              label="Matrícula"
+              icon="user"
+              inputMode="numeric"
+              keyboardType="number-pad"
+              maxLength={7}
+              autoCapitalize="none"
+              value={field.value}
+              onChangeText={field.onChange}
+              onBlur={field.onBlur}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+        <Controller
+          control={form.control}
+          name="password"
+          render={({ field, fieldState }) => (
             <TextField
               label="Senha"
               icon="lock"
               type="password"
-              defaultValue="biblioteca"
+              value={field.value}
+              onChangeText={field.onChange}
+              onBlur={field.onBlur}
+              error={fieldState.error?.message}
             />
-            <Pressable
-              accessibilityRole="button"
-              className="min-h-10 self-end justify-center px-1"
-            >
-              <Text className="text-label-sm text-brand">
-                Esqueci minha senha
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View className="mt-24 gap-2">
-          <Button block>Entrar</Button>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace('/')}
-            className="min-h-10 items-center justify-center"
-          >
-            <Text className="text-label-sm text-brand">Acessar como aluno</Text>
-          </Pressable>
-        </View>
+          )}
+        />
+        <Button
+          block
+          variant="ghost"
+          onPress={() => router.push('/forgot-password')}
+        >
+          Esqueci minha senha
+        </Button>
+        <Button
+          block
+          loading={passwordLogin.isPending}
+          onPress={() => submit()}
+        >
+          Entrar
+        </Button>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.back()}
+          className="min-h-[44px] items-center justify-center"
+        >
+          <Text className="text-label text-brand">Acessar como aluno</Text>
+        </Pressable>
       </ScrollView>
     </View>
   )

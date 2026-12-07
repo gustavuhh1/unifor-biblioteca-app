@@ -1,43 +1,32 @@
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller } from 'react-hook-form'
 import { Image, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BottomSheet, Button, Icon, TextField } from '@/shared/components'
-import { getAuthErrorMessage, isPasskeyCancelled } from '../auth.errors'
+import { MATRICULA_HINT } from '../auth.constants'
+import { isPasskeyCancelled } from '../auth.errors'
 import { usePasskeyLogin } from '../hooks/use-passkey-login'
-import { usePasswordLogin } from '../hooks/use-password-login'
+import { usePasswordLoginForm } from '../hooks/use-password-login-form'
 import { useSession } from '../hooks/use-session'
-import {
-  passwordLoginSchema,
-  type PasswordLoginForm,
-} from '../schemas/login.schemas'
 
 export function LoginScreen() {
   const { notice, clearNotice } = useSession()
   const router = useRouter()
   const params = useLocalSearchParams<{ state?: string }>()
   const insets = useSafeAreaInsets()
-  const passwordLogin = usePasswordLogin()
+  const { form, passwordLogin, errorMessage, submit } = usePasswordLoginForm()
   const passkeyLogin = usePasskeyLogin()
   const [otherWays, setOtherWays] = useState(false)
   const [passwordMode, setPasswordMode] = useState(
     params.state === 'session-expired' || Boolean(notice),
   )
   const sessionExpired = params.state === 'session-expired' || Boolean(notice)
-  const form = useForm<PasswordLoginForm>({
-    resolver: zodResolver(passwordLoginSchema),
-    defaultValues: { matricula: '2412858', password: 'Biblioteca1' },
-  })
 
   const busy = passwordLogin.isPending || passkeyLogin.isPending
   const failedPasskey = Boolean(
     passkeyLogin.error && !isPasskeyCancelled(passkeyLogin.error),
   )
-  const errorMessage = passwordLogin.error
-    ? getAuthErrorMessage(passwordLogin.error)
-    : null
 
   async function submitPasskey() {
     if (!(await form.trigger('matricula'))) return
@@ -53,9 +42,12 @@ export function LoginScreen() {
 
   return (
     <View className="flex-1 bg-surface">
+      {/* Os botões ficam dentro da rolagem: com o teclado aberto, o rodapé não
+          cobre o campo Senha e o aluno ainda alcança "Entrar". */}
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="flex-grow px-6 pb-5"
+        contentContainerClassName="flex-grow px-6"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) }}
       >
         <View className="items-center pt-3">
           <Image
@@ -98,7 +90,7 @@ export function LoginScreen() {
                 value={field.value}
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
-                hint="7 dígitos. Os dois primeiros são o ano de ingresso."
+                hint={MATRICULA_HINT}
                 error={fieldState.error?.message}
               />
             )}
@@ -145,13 +137,8 @@ export function LoginScreen() {
             </>
           )}
         </View>
-      </ScrollView>
-      <View
-        className="gap-2 bg-surface px-6 pt-3"
-        style={{ paddingBottom: Math.max(insets.bottom, 24) }}
-      >
-        {!passwordMode ? (
-          <>
+        <View className="mt-auto gap-2 pt-6">
+          {!passwordMode ? (
             <Button
               block
               icon="fingerprint"
@@ -161,63 +148,44 @@ export function LoginScreen() {
             >
               Entrar
             </Button>
-            <Button
-              block
-              variant="secondary"
-              onPress={() => router.push('/signup')}
-            >
-              Criar conta
-            </Button>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/librarian-login')}
-              className="min-h-10 items-center justify-center"
-            >
-              <Text className="text-label-sm text-brand">
-                Acessar como bibliotecário
-              </Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
+          ) : (
             <Button
               block
               loading={passwordLogin.isPending}
               disabled={busy && !passwordLogin.isPending}
               onPress={() =>
-                void form.handleSubmit((values) => {
+                submit(() => {
                   clearNotice()
                   passkeyLogin.reset()
-                  passwordLogin.mutate(values)
-                })()
+                })
               }
             >
               Entrar
             </Button>
-            <Button
-              block
-              variant="secondary"
-              onPress={() => router.push('/signup')}
-            >
-              Criar conta
-            </Button>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/librarian-login')}
-              className="min-h-10 items-center justify-center"
-            >
-              <Text className="text-label-sm text-brand">
-                Acessar como bibliotecário
-              </Text>
-            </Pressable>
-          </>
-        )}
-      </View>
+          )}
+          <Button
+            block
+            variant="secondary"
+            onPress={() => router.push('/signup')}
+          >
+            Criar conta
+          </Button>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/librarian-login')}
+            className="min-h-10 items-center justify-center"
+          >
+            <Text className="text-label-sm text-brand">
+              Acessar como bibliotecário
+            </Text>
+          </Pressable>
+        </View>
+      </ScrollView>
 
       <BottomSheet
         visible={otherWays}
         title="Outras formas de entrar"
-        description="Se o passkey não funcionar neste celular, entre com a senha do seu cadastro. Se esqueceu a senha, enviamos um token para o seu e-mail."
+        text="Se o passkey não funcionar neste celular, entre com a senha do seu cadastro. Se esqueceu a senha, enviamos um token para o seu e-mail."
         onClose={() => setOtherWays(false)}
       >
         <Button block variant="secondary" icon="lock" onPress={showPassword}>
@@ -241,7 +209,7 @@ export function LoginScreen() {
       <BottomSheet
         visible={failedPasskey}
         title="Não foi possível entrar"
-        description={`A biometria não foi reconhecida, ou este celular não tem um passkey para matrícula ${form.getValues('matricula')}. Você pode entrar com a senha.`}
+        text={`A biometria não foi reconhecida, ou este celular não tem um passkey para matrícula ${form.getValues('matricula')}. Você pode entrar com a senha.`}
         onClose={() => passkeyLogin.reset()}
       >
         <Button

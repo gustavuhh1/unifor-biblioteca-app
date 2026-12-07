@@ -1,263 +1,221 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import { AppBar, Button, Icon } from '@/shared/components'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ApiError } from '@/shared/api/errors'
+import {
+  Alert,
+  Button,
+  ChatBubble,
+  ChatComposer,
+  EmptyState,
+  Icon,
+  PromptSugerido,
+} from '@/shared/components'
 import { useTheme } from '@/shared/theme/theme-provider'
+import { useReducedMotion } from '@/shared/theme/use-reduced-motion'
+import {
+  ASSISTANT_DISCLAIMER_FALLBACK,
+  ASSISTANT_MESSAGE,
+  ASSISTANT_MESSAGE_MAX_LENGTH,
+  ASSISTANT_NOW_INTERVAL_MS,
+  ASSISTANT_QUICK_QUESTIONS,
+} from '../assistant.constants'
+import { errorText, fitMessage, previousQuestion } from '../assistant.format'
+import { AssistantMessageItem } from '../components/assistant-message-item'
+import {
+  useCancelAssistantAction,
+  useConfirmAssistantAction,
+} from '../hooks/use-assistant-action'
+import { useAssistantConversation } from '../hooks/use-assistant-conversation'
+import { useNow } from '../hooks/use-now'
+import { useSendAssistantMessage } from '../hooks/use-send-assistant-message'
 
+// Assistente (A48 a A49, A72 e A81; RF-ASS-01 a RF-ASS-06): a conversa vem de
+// GET /me/assistant/messages, cada pergunta vai por POST /me/assistant/messages
+// e a ação que ele propõe só acontece depois do Confirmar. A rota aceita
+// `?q=` com uma pergunta pronta (ex.: da busca sem resultado, RF-ACE-06).
 export function AssistantScreen() {
-  const { colors } = useTheme()
-  const params = useLocalSearchParams<{ state?: string }>()
+  const insets = useSafeAreaInsets()
   const router = useRouter()
-  const blocked = params.state === 'fine-blocked'
-  const replyError = params.state === 'reply-error'
-  // A48 é a conversa sobre recomendações; os estados A72 e A81 ficam nos outros ramos.
-  const readingHelp = params.state === 'reading-help'
-  const [confirmed, setConfirmed] = useState(false)
-  const [cancelled, setCancelled] = useState(false)
-  const [message, setMessage] = useState('')
+  const { colors } = useTheme()
+  const reducedMotion = useReducedMotion()
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const { q } = useLocalSearchParams<{ q?: string }>()
+
+  const conversation = useAssistantConversation()
+  const send = useSendAssistantMessage()
+  const confirm = useConfirmAssistantAction()
+  const cancel = useCancelAssistantAction()
+  const now = useNow(ASSISTANT_NOW_INTERVAL_MS)
+  const [text, setText] = useState('')
+
+  const { mutate: sendMessage } = send
+  const loaded = conversation.isSuccess
+  const items = conversation.data?.items ?? []
+  const askedFromRoute = useRef(false)
+
+  // Pergunta pronta que veio pela rota: manda uma vez, depois da conversa abrir.
+  useEffect(() => {
+    if (!q || askedFromRoute.current || !loaded) return
+    askedFromRoute.current = true
+    sendMessage(fitMessage(q))
+    router.setParams({ q: '' })
+  }, [q, loaded, sendMessage, router])
+
+  function ask(raw: string) {
+    const value = fitMessage(raw)
+    if (!value || !loaded || send.isPending) return
+    sendMessage(value)
+    setText('')
+  }
+
+  // Estado dos botões e o erro do cartão da ação que está na vez.
+  function actionState(actionId: string): {
+    busy: 'confirm' | 'cancel' | null
+    error: string | null
+  } {
+    const confirming = confirm.isPending && confirm.variables === actionId
+    const cancelling = cancel.isPending && cancel.variables === actionId
+    const confirmError =
+      confirm.isError && confirm.variables === actionId
+        ? errorText(confirm.error)
+        : null
+    const cancelError =
+      cancel.isError && cancel.variables === actionId
+        ? errorText(cancel.error)
+        : null
+    return {
+      busy: confirming ? 'confirm' : cancelling ? 'cancel' : null,
+      error: confirmError ?? cancelError,
+    }
+  }
+
+  const waiting = send.isPending
+  const sendFailed = send.isError
 
   return (
-    <View className="flex-1 bg-surface">
-      <AppBar
-        title="Assistente"
-        subtitle="Dúvidas sobre o app e sugestões de leitura"
-        actions={[
-          {
-            icon: 'refresh',
-            label: 'Nova conversa',
-            onPress: () => {
-              setConfirmed(false)
-              setCancelled(false)
-              setMessage('')
-              if (blocked || readingHelp || replyError)
-                router.setParams({ state: '' })
-            },
-          },
-        ]}
-      />
+    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-surface">
+      <View style={{ paddingTop: insets.top }}>
+        <View className="gap-1 border-b border-line px-4 pb-3 pt-3">
+          <Text className="text-title-lg text-ink">Assistente</Text>
+          <Text className="text-caption text-ink-muted">
+            Dúvidas sobre o app e sugestões de leitura
+          </Text>
+        </View>
+      </View>
+
       <ScrollView
-        className="flex-1 border-t border-line"
-        contentContainerClassName={`flex-grow gap-3 px-4 pb-3 pt-3 ${blocked ? 'justify-end' : ''}`}
+        ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() =>
+          scroll.current?.scrollToEnd({ animated: !reducedMotion })
+        }
+        contentContainerClassName="gap-4 p-4"
       >
-        {readingHelp || replyError ? (
-          <>
-            {replyError ? (
-              <UserMessage time="19:41">Como funciona a fila?</UserMessage>
-            ) : (
-              <View className="h-4" />
-            )}
-            <AssistantMessage time="19:41">
-              Se o livro estiver emprestado, você entra na fila e vê quantas
-              pessoas estão na frente. Quando chegar sua vez, tem 24h para
-              confirmar e 2 dias úteis para retirar.
-            </AssistantMessage>
-            <UserMessage time="19:43">
-              Me indica algo parecido com Código Limpo
-            </UserMessage>
-            {replyError ? (
-              <>
-                <AssistantMessage time="19:43">
-                  Não consegui responder agora. Confira sua conexão e tente de
-                  novo.
-                </AssistantMessage>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => router.setParams({ state: 'reading-help' })}
-                >
-                  Tentar de novo
-                </Button>
-              </>
-            ) : (
-              <>
-                <AssistantMessage time="19:43">
-                  Você tem lido bastante sobre boas práticas. Este está
-                  disponível agora:
-                </AssistantMessage>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => router.push('/book-details')}
-                  className="flex-row gap-3 rounded-lg border border-line bg-surface-raised p-3"
-                >
-                  <View className="h-[124px] w-[86px] justify-between rounded-md bg-cover-2 p-2">
-                    <Text className="font-serif text-label text-on-cover">
-                      Refatora-ção
-                    </Text>
-                    <Text className="text-micro-strong text-on-cover">
-                      MARTIN FOWLER
-                    </Text>
-                  </View>
-                  <View className="flex-1 gap-1 pt-1">
-                    <Text className="font-serif text-title text-ink">
-                      Refatoração
-                    </Text>
-                    <Text className="text-caption text-ink-muted">
-                      Martin Fowler
-                    </Text>
-                    <Text className="text-caption text-ink-muted">
-                      Pelo que você leu
-                    </Text>
-                  </View>
-                </Pressable>
-              </>
-            )}
-          </>
+        {conversation.isPending ? (
+          <View
+            accessibilityLabel="Abrindo a conversa"
+            className="items-center py-8"
+          >
+            <ActivityIndicator color={colors.brand} />
+          </View>
+        ) : conversation.isError ? (
+          <EmptyState
+            icon="alert"
+            title={ASSISTANT_MESSAGE.loadFailed}
+            text={
+              conversation.error instanceof ApiError
+                ? conversation.error.message
+                : undefined
+            }
+            action={
+              <Button
+                icon="refresh"
+                onPress={() => void conversation.refetch()}
+              >
+                Tentar de novo
+              </Button>
+            }
+          />
         ) : (
           <>
-            <View className="max-w-[85%] self-end rounded-bl-lg rounded-tl-lg rounded-tr-lg bg-brand px-4 py-2.5">
-              <Text className="text-body text-on-brand">
-                Quero pegar o Refatoração
-              </Text>
-            </View>
-            <Text className="self-end text-micro text-ink-muted">19:44</Text>
-            <View className="flex-row items-center gap-1">
-              <Icon name="sparkle" size={15} color="brand" />
-              <Text className="text-caption-strong text-brand">Assistente</Text>
-            </View>
-            {blocked ? (
-              <View className="rounded-bl-lg rounded-br-lg rounded-tr-lg border border-line bg-surface-raised p-3">
-                <Text className="text-body text-ink">
-                  Não consigo solicitar agora: você está com Cálculo, Vol. 1 em
-                  atraso desde 10/10 (multa de R$ 6,00). Devolva no balcão da
-                  biblioteca para voltar a pedir livros e entrar em filas.
-                </Text>
+            {items.length === 0 && !waiting && !sendFailed ? (
+              <View className="gap-3">
+                <ChatBubble>{ASSISTANT_MESSAGE.welcome}</ChatBubble>
+                {ASSISTANT_QUICK_QUESTIONS.map((question) => (
+                  <PromptSugerido
+                    key={question}
+                    text={question}
+                    onPress={() => ask(question)}
+                  />
+                ))}
               </View>
-            ) : (
-              <>
-                <View className="rounded-bl-lg rounded-br-lg rounded-tr-lg border border-line bg-surface-raised p-3">
-                  <Text className="text-body text-ink">
-                    Posso solicitar este empréstimo para você. Confira antes de
-                    eu fazer. Só solicito depois da sua confirmação.
-                  </Text>
-                </View>
-                <Text className="text-micro text-ink-muted">19:44</Text>
-                {!cancelled ? (
-                  <View className="gap-3 rounded-lg border-[1.5px] border-brand bg-surface-raised p-4">
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => router.push('/book-details')}
-                      className="gap-1"
-                    >
-                      <Text className="text-label text-ink">Refatoração</Text>
-                      <Text className="text-caption text-ink-muted">
-                        Martin Fowler
-                      </Text>
-                    </Pressable>
-                    {confirmed ? (
-                      <View className="flex-row items-center gap-2 rounded-md bg-success-soft p-3">
-                        <Icon name="check" size={18} color="success" />
-                        <Text className="flex-1 text-label-sm text-ink">
-                          Solicitação enviada. Confira seus empréstimos para
-                          acompanhar.
-                        </Text>
-                      </View>
-                    ) : (
-                      <>
-                        <View className="flex-row items-center justify-between border-b border-line py-2">
-                          <Text className="text-body-sm text-ink-muted">
-                            Retirar até
-                          </Text>
-                          <Text className="text-label-sm text-ink">
-                            seg, 19/10 (2 dias úteis)
-                          </Text>
-                        </View>
-                        <View className="flex-row items-center justify-between border-b border-line py-2">
-                          <Text className="text-body-sm text-ink-muted">
-                            Seus empréstimos
-                          </Text>
-                          <Text className="text-label-sm text-ink">
-                            passa a 4 de 10
-                          </Text>
-                        </View>
-                        <Button
-                          block
-                          icon="check"
-                          onPress={() => setConfirmed(true)}
-                        >
-                          Confirmar solicitação
-                        </Button>
-                        <Button
-                          block
-                          variant="ghost"
-                          onPress={() => setCancelled(true)}
-                        >
-                          Cancelar
-                        </Button>
-                      </>
-                    )}
-                  </View>
-                ) : (
-                  <View className="self-end rounded-lg bg-brand-soft px-4 py-2">
-                    <Text className="text-body text-ink">
-                      Tudo bem, não vou solicitar.
-                    </Text>
-                  </View>
-                )}
-              </>
-            )}
+            ) : null}
+
+            {items.map((message, index) => {
+              const state = message.action
+                ? actionState(message.action.id)
+                : { busy: null, error: null }
+              return (
+                <AssistantMessageItem
+                  key={message.id}
+                  message={message}
+                  now={now}
+                  retryText={previousQuestion(items, index)}
+                  busy={state.busy}
+                  actionError={state.error}
+                  onRetry={ask}
+                  onOpenBook={(id) =>
+                    router.push({ pathname: '/book-details', params: { id } })
+                  }
+                  onConfirm={(id) => confirm.mutate(id)}
+                  onCancel={(id) => cancel.mutate(id)}
+                  onSeeLoans={() => router.push('/loans')}
+                />
+              )
+            })}
+
+            {(waiting || sendFailed) && send.variables ? (
+              <ChatBubble from="user">{send.variables}</ChatBubble>
+            ) : null}
+            {waiting ? <ChatBubble typing /> : null}
+            {sendFailed ? (
+              <Alert
+                tone="danger"
+                title={ASSISTANT_MESSAGE.sendFailed}
+                action="Tentar de novo"
+                onAction={() => ask(send.variables ?? '')}
+              >
+                {errorText(send.error)}
+              </Alert>
+            ) : null}
           </>
         )}
-        {blocked ? (
-          <Text className="self-start text-micro text-ink-muted">19:44</Text>
-        ) : null}
       </ScrollView>
-      <View className="flex-row items-start gap-2 border-t border-line bg-surface px-4 py-2">
-        <Icon name="info" size={15} color="inkMuted" />
-        <Text className="flex-1 text-micro text-ink-muted">
-          O Assistente usa IA e pode errar. Confira prazos e regras na página do
-          livro e em Meus empréstimos.
-        </Text>
-      </View>
-      <View className="flex-row items-center gap-2 border-t border-line bg-surface-raised px-3 py-2">
-        <TextInput
-          accessibilityLabel="Pergunte sobre livros ou empréstimos"
-          placeholder="Pergunte sobre livros ou empréstimos"
-          placeholderTextColor={colors.inkMuted}
-          value={message}
-          onChangeText={setMessage}
-          className="h-11 flex-1 rounded-pill bg-surface-sunken px-4 text-body text-ink"
+
+      <View className="bg-surface">
+        <View className="flex-row gap-2 px-4 pb-2 pt-2">
+          <Icon name="info" color="inkMuted" size={14} />
+          <Text className="flex-1 text-caption text-ink-muted">
+            {conversation.data?.disclaimer ?? ASSISTANT_DISCLAIMER_FALLBACK}
+          </Text>
+        </View>
+        <ChatComposer
+          value={text}
+          onChangeText={(value) =>
+            setText(value.slice(0, ASSISTANT_MESSAGE_MAX_LENGTH))
+          }
+          onSend={() => ask(text)}
+          disabled={!loaded || waiting}
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enviar mensagem"
-          onPress={() => setMessage('')}
-          className="size-11 items-center justify-center rounded-pill bg-brand"
-        >
-          <Icon name="send" size={20} color="onBrand" />
-        </Pressable>
       </View>
-    </View>
-  )
-}
-
-function AssistantMessage({
-  time,
-  children,
-}: {
-  time: string
-  children: string
-}) {
-  return (
-    <>
-      <View className="flex-row items-center gap-1">
-        <Icon name="sparkle" size={15} color="brand" />
-        <Text className="text-caption-strong text-brand">Assistente</Text>
-      </View>
-      <View className="rounded-bl-lg rounded-br-lg rounded-tr-lg border border-line bg-surface-raised p-3">
-        <Text className="text-body text-ink">{children}</Text>
-      </View>
-      <Text className="text-micro text-ink-muted">{time}</Text>
-    </>
-  )
-}
-
-function UserMessage({ time, children }: { time: string; children: string }) {
-  return (
-    <>
-      <View className="max-w-[85%] self-end rounded-bl-lg rounded-tl-lg rounded-tr-lg bg-brand px-4 py-2.5">
-        <Text className="text-body text-on-brand">{children}</Text>
-      </View>
-      <Text className="self-end text-micro text-ink-muted">{time}</Text>
-    </>
+    </KeyboardAvoidingView>
   )
 }

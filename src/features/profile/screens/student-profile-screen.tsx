@@ -1,19 +1,43 @@
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useRouter } from 'expo-router'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { AppBar, Icon } from '@/shared/components'
 import { useLogout } from '@/features/auth/hooks/use-logout'
+import { useSession } from '@/features/auth/hooks/use-session'
+import { AppBar, Icon, type IconName } from '@/shared/components'
+import { toAppDate } from '@/shared/utils/dates'
+import { buildStudentProfile } from '../profile.format'
 
-type Profile = {
-  initials: string
-  name: string
-  studentId: string
-  entryYear: string
-  course: string
-  loans: string
-  queues: string
-  read: string
-  hasFine: boolean
+interface MenuItem {
+  label: string
+  icon: IconName
+  // Rota aberta ao tocar no item.
+  href: string
 }
+
+// Itens do Perfil do aluno, na ordem do design (A50).
+const MENU: MenuItem[] = [
+  { label: 'Salvos', icon: 'bookmark', href: '/saved' },
+  { label: 'Meus passkeys', icon: 'fingerprint', href: '/passkeys' },
+  { label: 'Histórico de empréstimos', icon: 'clock', href: '/loans' },
+  { label: 'Avisos e lembretes', icon: 'bell', href: '/notification-settings' },
+  { label: 'Aparência', icon: 'moon', href: '/appearance' },
+  { label: 'Regras da biblioteca', icon: 'info', href: '/library-rules' },
+]
+
+// Perfil do aluno (A47 e A50, RF-PER-01): dados de GET /me, menu que abre cada
+// tela e o Sair (POST /auth/logout e depois o Firebase, RF-AUT-11).
+export function StudentProfileScreen() {
+  const router = useRouter()
+  const { user } = useSession()
+  const logout = useLogout()
+  if (!user) return null
+
+  const year = toAppDate(new Date().toISOString()).getFullYear()
+  const view = buildStudentProfile(user, year)
+  const stats = [
+    [view.loans, 'livros com você'],
+    [view.activeQueues, 'filas ativas'],
+    [view.readThisYear, `lidos em ${view.readYear}`],
+  ]
 
 const PROFILES: Record<'lucas' | 'marina', Profile> = {
   lucas: {
@@ -55,125 +79,88 @@ function ProfileLink({
   last?: boolean
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      className={`min-h-12 flex-row items-center gap-3 border-line ${last ? '' : 'border-b'}`}
-    >
-      <Icon name={icon} size={20} color={danger ? 'danger' : 'ink'} />
-      <Text
-        className={`flex-1 text-label ${danger ? 'text-danger' : 'text-ink'}`}
-      >
-        {title}
-      </Text>
-      {!danger ? <Icon name="chevronRight" size={19} color="inkMuted" /> : null}
-    </Pressable>
-  )
-}
-
-function ProfileStat({ value, label }: { value: string; label: string }) {
-  return (
-    <View className="min-h-[68px] flex-1 justify-center rounded-md border border-line bg-surface-raised px-3 py-2">
-      <Text className="text-title text-ink">{value}</Text>
-      <Text className="text-caption text-ink-muted">{label}</Text>
-    </View>
-  )
-}
-
-// A47: perfil da Marina com multa. A50: perfil do Lucas sem pendências.
-export function StudentProfileScreen() {
-  const params = useLocalSearchParams<{ state?: string }>()
-  const router = useRouter()
-  const logout = useLogout()
-  const profile = params.state === 'marina' ? PROFILES.marina : PROFILES.lucas
-
-  return (
     <View className="flex-1 bg-surface">
       <AppBar title="Perfil" large />
-      <ScrollView contentContainerClassName="gap-4 px-4 pb-6 pt-3">
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingBottom: 24,
+          gap: 16,
+        }}
+      >
         <View className="flex-row items-center gap-3">
-          <View className="size-16 items-center justify-center rounded-pill bg-brand-soft">
-            <Text className="text-label text-brand">{profile.initials}</Text>
+          <View className="h-[64px] w-[64px] items-center justify-center rounded-pill bg-brand-soft">
+            <Text className="text-label text-brand">{view.initials}</Text>
           </View>
-          <View className="flex-1 gap-1">
-            <Text className="text-title text-ink">{profile.name}</Text>
+          <View className="min-w-0 flex-1 gap-1">
+            <Text className="text-title text-ink">{view.name}</Text>
             <Text className="text-caption text-ink-muted">
-              Matrícula {profile.studentId} · ingresso em {profile.entryYear}
+              {view.matriculaLine}
             </Text>
-            <Text className="text-caption text-ink-muted">
-              {profile.course}
-            </Text>
+            {view.course ? (
+              <Text className="text-caption text-ink-muted">{view.course}</Text>
+            ) : null}
           </View>
         </View>
-
         <View className="flex-row gap-3">
-          <ProfileStat value={profile.loans} label="livros com você" />
-          <ProfileStat value={profile.queues} label="filas ativas" />
-          <ProfileStat value={profile.read} label="lidos em 2026" />
+          {stats.map(([value, label]) => (
+            <View
+              key={label}
+              className="min-w-0 flex-1 gap-1 rounded-lg border border-line bg-surface-raised p-3"
+            >
+              <Text className="text-stat text-ink">{value}</Text>
+              <Text className="text-caption text-ink-muted">{label}</Text>
+            </View>
+          ))}
         </View>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/fine?state=overdue')}
-          className={`flex-row items-start gap-3 rounded-md p-4 ${profile.hasFine ? 'bg-warning-soft' : 'bg-success-soft'}`}
-        >
-          <Icon
-            name={profile.hasFine ? 'coin' : 'check'}
-            size={20}
-            color={profile.hasFine ? 'warning' : 'success'}
-          />
-          <View className="flex-1 gap-1">
-            <Text className="text-label text-ink">
-              {profile.hasFine
-                ? 'Multa em aberto: R$ 6,00'
-                : 'Nenhuma pendência'}
+        {view.fineAmount ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/fine')}
+            className="gap-1 rounded-lg bg-warning-soft p-4"
+          >
+            <Text className="text-label text-warning">
+              Multa em aberto: {view.fineAmount}
             </Text>
-            <Text className="text-body-sm text-ink">
-              {profile.hasFine
-                ? 'Pague no balcão da biblioteca. Você pode continuar pegando livros. Toque para ver.'
-                : 'Você está em dia: pode pegar livros e entrar em filas.'}
+            <Text className="text-body text-ink">
+              Pague no balcão da biblioteca. Você pode continuar pegando livros.
+              Toque para ver.
             </Text>
+          </Pressable>
+        ) : (
+          <View className="flex-row items-start gap-3 rounded-lg bg-success-soft p-4">
+            <Icon name="check" size={20} color="success" />
+            <View className="flex-1 gap-1">
+              <Text className="text-label text-success">Nenhuma pendência</Text>
+              <Text className="text-body text-ink">
+                Você está em dia: pode pegar livros e entrar em filas.
+              </Text>
+            </View>
           </View>
-        </Pressable>
-
-        <View className="rounded-lg border border-line bg-surface-raised px-4">
-          <ProfileLink
-            icon="bookmark"
-            title="Salvos"
-            onPress={() => router.push('/saved')}
-          />
-          <ProfileLink
-            icon="fingerprint"
-            title="Meus passkeys"
-            onPress={() => router.push('/passkeys')}
-          />
-          <ProfileLink
-            icon="clock"
-            title="Histórico de empréstimos"
-            onPress={() => router.push('/loans?state=history')}
-          />
-          <ProfileLink
-            icon="bell"
-            title="Avisos e lembretes"
-            onPress={() => router.push('/notifications')}
-          />
-          <ProfileLink
-            icon="moon"
-            title="Aparência"
-            onPress={() => router.push('/appearance')}
-          />
-          <ProfileLink
-            icon="info"
-            title="Regras da biblioteca"
-            onPress={() => router.push('/library-rules')}
-          />
-          <ProfileLink
-            icon="logout"
-            title="Sair"
-            danger
-            last
+        )}
+        <View className="overflow-hidden rounded-lg border border-line bg-surface-raised">
+          {MENU.map((item) => (
+            <Pressable
+              key={item.label}
+              accessibilityRole="button"
+              onPress={() => router.push(item.href)}
+              className="min-h-12 flex-row items-center gap-3 border-b border-line p-4"
+            >
+              <Icon name={item.icon} color="inkMuted" />
+              <Text className="flex-1 text-label text-ink">{item.label}</Text>
+              <Icon name="chevronRight" color="inkMuted" size={18} />
+            </Pressable>
+          ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy: logout.isPending }}
+            disabled={logout.isPending}
             onPress={() => logout.mutate()}
-          />
+            className="min-h-12 flex-row items-center gap-3 p-4"
+          >
+            <Icon name="logout" color="danger" />
+            <Text className="flex-1 text-label text-danger">Sair</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </View>

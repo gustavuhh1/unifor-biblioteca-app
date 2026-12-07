@@ -1,78 +1,57 @@
-import { AppBar, Icon } from '@/shared/components'
+import React from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { AppBar } from '@/shared/components/app-bar'
+import { Icon } from '@/shared/components/icon'
 import { useTheme } from '@/shared/theme/theme-provider'
 import type { ThemePreference } from '@/shared/theme/theme-preference'
-import { Pressable, Text, View } from 'react-native'
-
-const OPTIONS: {
-  value: ThemePreference
-  title: string
-  description: string
-  icon: 'info' | 'moon' | 'smartphone'
-}[] = [
+export interface AparenciaProps {
+  onVoltar?: () => void
+}
+const temas: { id: ThemePreference; titulo: string; descricao: string }[] = [
   {
-    value: 'light',
-    title: 'Claro',
-    description: 'Fundo claro, ideal para ambientes iluminados.',
-    icon: 'info',
+    id: 'light',
+    titulo: 'Claro',
+    descricao: 'Fundo claro, ideal para ambientes iluminados.',
   },
   {
-    value: 'dark',
-    title: 'Escuro',
-    description: 'Fundo escuro, mais confortável à noite.',
-    icon: 'moon',
+    id: 'dark',
+    titulo: 'Escuro',
+    descricao: 'Fundo escuro, confortável com pouca luz.',
   },
   {
-    value: 'system',
-    title: 'Igual ao celular',
-    description: 'Muda sozinho com a configuração do aparelho.',
-    icon: 'smartphone',
+    id: 'system',
+    titulo: 'Igual ao celular',
+    descricao: 'Acompanha o tema configurado no seu aparelho.',
   },
 ]
-
-export function AppearanceScreen() {
+export function AppearanceScreen({ onVoltar }: AparenciaProps) {
   const { preference, setPreference } = useTheme()
   return (
     <View className="flex-1 bg-surface">
-      <AppBar title="Aparência" back />
-      <View className="gap-4 px-5 pt-3">
-        <Text className="mb-1 text-body text-ink-muted">
+      <AppBar title="Aparência" back onBack={onVoltar} />
+      <View className="gap-3 px-4">
+        <Text className="text-body text-ink-muted">
           Escolha como o app aparece. O tema vale para aluno e bibliotecário.
         </Text>
-        {OPTIONS.map((option) => {
-          const selected = preference === option.value
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              onPress={() => setPreference(option.value)}
-              className={`min-h-[92px] flex-row items-center gap-3 rounded-lg border-[1.5px] px-4 py-3 ${selected ? 'border-brand bg-brand-soft' : 'border-line bg-surface-raised'}`}
-            >
-              <View
-                className={`size-11 items-center justify-center rounded-md ${selected ? 'bg-transparent' : 'bg-surface-sunken'}`}
-              >
-                <Icon
-                  name={option.icon}
-                  size={21}
-                  color={selected ? 'brand' : 'inkMuted'}
-                />
-              </View>
-              <View className="flex-1 gap-1">
-                <Text className="text-label text-ink">{option.title}</Text>
-                <Text className="text-caption text-ink-muted">
-                  {option.description}
-                </Text>
-              </View>
-              <View
-                className={`size-[22px] items-center justify-center rounded-pill border-2 ${selected ? 'border-brand bg-brand' : 'border-line-strong bg-transparent'}`}
-              >
-                {selected ? (
-                  <View className="size-2 rounded-pill bg-white" />
-                ) : null}
-              </View>
-            </Pressable>
-          )
-        })}
+        {temas.map((t) => (
+          <Pressable
+            key={t.id}
+            onPress={() => setPreference(t.id)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: preference === t.id }}
+            className={`flex-row items-center gap-3 rounded-md border p-4 ${preference === t.id ? 'border-brand bg-brand-soft' : 'border-line bg-surface-raised'}`}
+          >
+            <View className="flex-1 gap-1">
+              <Text className="text-label text-ink">{t.titulo}</Text>
+              <Text className="text-caption text-ink-muted">{t.descricao}</Text>
+            </View>
+            {preference === t.id ? (
+              <Icon name="checkCircle" color="brand" />
+            ) : (
+              <View className="h-5 w-5 rounded-pill border border-line-strong" />
+            )}
+          </Pressable>
+        ))}
       </View>
     </View>
   )

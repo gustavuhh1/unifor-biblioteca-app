@@ -1,129 +1,95 @@
-import { useState, type ReactNode } from 'react'
 import { ScrollView, Text, View } from 'react-native'
-import { AppBar, Icon, Toggle } from '@/shared/components'
+import { useSession } from '@/features/auth/hooks/use-session'
+import { ApiError } from '@/shared/api/errors'
+import { Alert, AppBar, Icon, Toggle } from '@/shared/components'
+import { useUpdateNotificationPrefs } from '../hooks/use-update-notification-prefs'
+import {
+  CHANNEL_PREFERENCES,
+  NOTICE_PREFERENCES,
+  isAlwaysOn,
+  type PreferenceItem,
+} from '../notifications.prefs'
 
-type Preference =
-  'pickupReady' | 'dueReminder' | 'pickupExpiring' | 'push' | 'email'
+const SECTIONS = [
+  { title: 'Prazos e fila', items: NOTICE_PREFERENCES },
+  { title: 'Onde receber', items: CHANNEL_PREFERENCES },
+] as const
 
-const INITIAL_PREFERENCES: Record<Preference, boolean> = {
-  pickupReady: true,
-  dueReminder: true,
-  pickupExpiring: true,
-  push: true,
-  email: true,
-}
-
-interface SettingRowProps {
-  title: string
-  description: string
-  value?: boolean
-  locked?: boolean
-  onToggle?: () => void
-  last?: boolean
-}
-
-function SettingRow({
-  title,
-  description,
-  value,
-  locked,
-  onToggle,
-  last,
-}: SettingRowProps) {
-  return (
-    <View
-      className={`min-h-[72px] flex-row items-center gap-3 py-3 ${last ? '' : 'border-b border-line'}`}
-    >
-      <View className="min-w-0 flex-1 gap-1">
-        <Text className="text-label text-ink">{title}</Text>
-        <Text className="text-body-sm text-ink-muted">{description}</Text>
-      </View>
-      {locked ? (
-        <View className="flex-row items-center gap-1.5 pl-2">
-          <Icon name="lock" size={16} color="inkMuted" />
-          <Text className="text-label-sm text-ink-muted">Sempre</Text>
-        </View>
-      ) : (
-        <Toggle label={title} value={Boolean(value)} onValueChange={onToggle} />
-      )}
-    </View>
-  )
-}
-
-function SettingsGroup({
-  title,
-  children,
-}: {
-  title: string
-  children: ReactNode
-}) {
-  return (
-    <View className="gap-3">
-      <Text className="text-overline text-ink-muted">{title}</Text>
-      <View className="rounded-lg border border-line bg-surface-raised px-4">
-        {children}
-      </View>
-    </View>
-  )
-}
-
-// Tela A51. Estado local apenas para a demonstração visual; preferências serão ligadas à API.
+// Avisos e lembretes (A51, RF-AVI-03): liga e desliga cada aviso e cada canal
+// (GET /me e PATCH /me/notification-prefs). "Sua vez na fila" e "Atraso e multa"
+// ficam sempre ligados. Os avisos aparecem dentro do app em qualquer caso
+// (RNF-CON-02): as chaves só controlam push e e-mail.
 export function NotificationSettingsScreen() {
-  const [preferences, setPreferences] = useState(INITIAL_PREFERENCES)
-  const toggle = (key: Preference) =>
-    setPreferences((current) => ({ ...current, [key]: !current[key] }))
+  const { user } = useSession()
+  const update = useUpdateNotificationPrefs()
+  if (!user) return null
+
+  const prefs = user.notificationPrefs
+
+  function detailOf(item: PreferenceItem): string {
+    return item.key === 'channelEmail'
+      ? `${item.detail}: ${user?.email ?? ''}`
+      : item.detail
+  }
 
   return (
     <View className="flex-1 bg-surface">
       <AppBar title="Avisos e lembretes" back />
-      <ScrollView contentContainerClassName="gap-6 px-4 pb-8 pt-4">
-        <SettingsGroup title="Prazos e fila">
-          <SettingRow
-            title="Sua vez na fila"
-            description="Você tem 24h para confirmar, então este aviso não desliga."
-            locked
-          />
-          <SettingRow
-            title="Atraso e multa"
-            description="Avisamos no 1º dia útil de atraso."
-            locked
-          />
-          <SettingRow
-            title="Pedido pronto para retirar"
-            description="Quando o livro estiver separado no balcão."
-            value={preferences.pickupReady}
-            onToggle={() => toggle('pickupReady')}
-          />
-          <SettingRow
-            title="Lembrete de devolução"
-            description="2 dias antes e no dia do prazo."
-            value={preferences.dueReminder}
-            onToggle={() => toggle('dueReminder')}
-          />
-          <SettingRow
-            title="Retirada acabando"
-            description="1 dia antes de o pedido expirar."
-            value={preferences.pickupExpiring}
-            onToggle={() => toggle('pickupExpiring')}
-            last
-          />
-        </SettingsGroup>
-
-        <SettingsGroup title="Onde receber">
-          <SettingRow
-            title="Notificação no celular"
-            description="Só no Android. Precisa estar permitida nos ajustes do celular."
-            value={preferences.push}
-            onToggle={() => toggle('push')}
-          />
-          <SettingRow
-            title="E-mail institucional"
-            description="Do seu cadastro: lucas.almeida@edu.unifor.br"
-            value={preferences.email}
-            onToggle={() => toggle('email')}
-            last
-          />
-        </SettingsGroup>
+      <ScrollView
+        contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
+      >
+        {update.isError ? (
+          <Alert tone="danger" title="Não foi possível salvar">
+            {update.error instanceof ApiError
+              ? update.error.message
+              : 'Tente de novo em instantes.'}
+          </Alert>
+        ) : null}
+        {SECTIONS.map((section) => (
+          <View key={section.title} className="gap-2">
+            <Text className="text-overline text-ink-muted">
+              {section.title}
+            </Text>
+            <View className="overflow-hidden rounded-lg border border-line bg-surface-raised">
+              {section.items.map((item, index) => (
+                <View
+                  key={item.key}
+                  className={`px-4 py-2 ${index < section.items.length - 1 ? 'border-b border-line' : ''}`}
+                >
+                  {isAlwaysOn(item.key) ? (
+                    <View className="min-h-[44px] flex-row items-center justify-between gap-3">
+                      <Text className="text-label flex-1 text-ink">
+                        {item.title}
+                      </Text>
+                      <View className="flex-row items-center gap-1">
+                        <Icon name="lock" size={14} color="inkMuted" />
+                        <Text className="text-caption text-ink-muted">
+                          Sempre
+                        </Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <Toggle
+                      label={item.title}
+                      checked={prefs[item.key]}
+                      disabled={update.isPending}
+                      onChange={(value) =>
+                        update.mutate({ key: item.key, value })
+                      }
+                    />
+                  )}
+                  <Text className="pb-2 text-caption text-ink-muted">
+                    {detailOf(item)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+        <Text className="text-caption text-ink-muted">
+          Os avisos sempre aparecem aqui dentro do app. As chaves acima mudam só
+          o que chega por notificação no celular e por e-mail.
+        </Text>
       </ScrollView>
     </View>
   )

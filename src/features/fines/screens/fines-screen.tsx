@@ -1,245 +1,217 @@
-import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import { AppBar, Icon } from '@/shared/components'
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ApiError } from '@/shared/api/errors'
+import {
+  Alert,
+  AppBar,
+  Button,
+  EmptyState,
+  SegmentedTabs,
+  TextField,
+} from '@/shared/components'
+import { ConfirmationSheet } from '@/shared/components/confirmation-sheet'
+import { useTheme } from '@/shared/theme/theme-provider'
+import { FINE_STATUS } from '@/shared/types'
+import { formatCents } from '@/shared/utils/money'
+import { FineDetail } from '../components/fine-detail'
+import { FineListRow } from '../components/fine-list-row'
+import { FINE_TAB_EMPTY, FINE_TAB_HINT, FINE_TABS } from '../fines.constants'
+import {
+  finesSubtitle,
+  firstName,
+  paymentSuccessMessage,
+  tabLabel,
+} from '../fines.format'
+import type { LibrarianFine } from '../fines.types'
+import { useLibrarianFines } from '../hooks/use-librarian-fines'
+import { usePayFine } from '../hooks/use-pay-fine'
 
-type FineTab = 'open' | 'collecting' | 'paid'
-
-type FineRowData = {
-  initials: string
-  name: string
-  detail: string
-  amount: string
-  status: string
-  tone: 'danger' | 'warning' | 'success'
-}
-
-const COLLECTING: FineRowData[] = [
-  {
-    initials: 'JL',
-    name: 'João Pedro Lima',
-    detail: '2412044 · Física Básica, Vol. 1',
-    amount: 'R$ 4,00',
-    status: '2 dias úteis · sobe',
-    tone: 'warning',
-  },
-  {
-    initials: 'BC',
-    name: 'Bruna Costa',
-    detail: '2310772 · Química Geral',
-    amount: 'R$ 2,00',
-    status: '1 dia útil · sobe',
-    tone: 'warning',
-  },
-]
-
-const PAID: FineRowData[] = [
-  {
-    initials: 'MC',
-    name: 'Marina Castro',
-    detail: '2513320 · Cálculo, Vol. 1',
-    amount: 'R$ 6,00',
-    status: 'hoje · Ana Souza',
-    tone: 'success',
-  },
-  {
-    initials: 'TF',
-    name: 'Thiago Freitas',
-    detail: '2219034 · Microbiologia',
-    amount: 'R$ 12,00',
-    status: '14/10 · Ana Souza',
-    tone: 'success',
-  },
-  {
-    initials: 'LN',
-    name: 'Larissa Nunes',
-    detail: '2408817 · Teoria Geral do Direito',
-    amount: 'R$ 2,00',
-    status: '10/10 · Carlos Melo',
-    tone: 'success',
-  },
-  {
-    initials: 'LA',
-    name: 'Lucas Almeida',
-    detail: '2412858 · Algoritmos: teoria e prática',
-    amount: 'R$ 4,00',
-    status: '05/09 · Ana Souza',
-    tone: 'success',
-  },
-]
-
-const OPEN_AFTER_PAYMENT: FineRowData[] = [
-  {
-    initials: 'PL',
-    name: 'Pedro Henrique Lima',
-    detail: '2410221 · Física Básica, Vol. 2',
-    amount: 'R$ 10,00',
-    status: 'devolvido 13/10',
-    tone: 'danger',
-  },
-  {
-    initials: 'JM',
-    name: 'Júlia Martins',
-    detail: '2320876 · Contabilidade Introdutória',
-    amount: 'R$ 4,00',
-    status: 'devolvido 09/10',
-    tone: 'danger',
-  },
-  {
-    initials: 'CR',
-    name: 'Camila Rocha',
-    detail: '2214567 · Direito Civil: Parte Geral',
-    amount: 'R$ 8,00',
-    status: 'devolvido 02/10',
-    tone: 'danger',
-  },
-  {
-    initials: 'DA',
-    name: 'Diego Alves',
-    detail: '2511903 · Anatomia Humana',
-    amount: 'R$ 6,00',
-    status: 'devolvido 30/09',
-    tone: 'danger',
-  },
-]
-
-const OPEN_DEFAULT = [
-  ...OPEN_AFTER_PAYMENT,
-  {
-    initials: 'MC',
-    name: 'Marina Castro',
-    detail: '2513320 · Cálculo, Vol. 1',
-    amount: 'R$ 6,00',
-    status: 'devolvido 15/10',
-    tone: 'danger' as const,
-  },
-]
-
-const TAB_LABELS: { id: FineTab; label: string }[] = [
-  { id: 'open', label: 'Em aberto' },
-  { id: 'collecting', label: 'Contando' },
-  { id: 'paid', label: 'Pagas' },
-]
-
+// Aba Multas do bibliotecário (B13 a B18, RF-BAL-09): Em aberto, Contando e
+// Pagas (GET /librarian/fines), busca por nome ou matrícula, detalhe da multa em
+// aberto e registro do pagamento recebido no balcão (POST .../pay).
 export function FinesScreen() {
-  const params = useLocalSearchParams<{ state?: string }>()
-  const router = useRouter()
-  const afterPayment = params.state === 'payment-registered'
-  const initialTab: FineTab =
-    params.state === 'collecting' || params.state === 'paid'
-      ? params.state
-      : 'open'
-  const [activeTab, setActiveTab] = useState<FineTab>(initialTab)
+  const safe = useSafeAreaInsets()
+  const { colors } = useTheme()
   const [search, setSearch] = useState('')
-  const rows =
-    activeTab === 'collecting'
-      ? COLLECTING
-      : activeTab === 'paid'
-        ? PAID
-        : afterPayment
-          ? OPEN_AFTER_PAYMENT
-          : OPEN_DEFAULT
-  const filteredRows = rows.filter((row) =>
-    `${row.name} ${row.detail}`
-      .toLocaleLowerCase('pt-BR')
-      .includes(search.toLocaleLowerCase('pt-BR')),
-  )
-  const total = afterPayment
-    ? 'R$ 28,00 em aberto · 4 alunos'
-    : 'R$ 34,00 em aberto · 5 alunos'
-  const counts: Record<FineTab, number> = {
-    open: afterPayment ? 4 : 5,
-    collecting: 2,
-    paid: 4,
+  const [tab, setTab] = useState(0)
+  const [target, setTarget] = useState<LibrarianFine | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [notice, setNotice] = useState('')
+  const fines = useLibrarianFines(search)
+  const pay = usePayFine()
+
+  const current = FINE_TABS[tab]!
+  const query = fines.byStatus[current.status]
+  const openFines = fines.open.data?.items ?? []
+
+  function confirmPayment() {
+    if (!target) return
+    const fine = target
+    pay.mutate(fine.id, {
+      onSuccess: () => {
+        setNotice(paymentSuccessMessage(fine))
+        setTarget(null)
+        setConfirming(false)
+      },
+      onError: () => setConfirming(false),
+    })
   }
 
   return (
     <View className="flex-1 bg-surface">
-      <AppBar title="Multas" subtitle={total} large />
-      <ScrollView contentContainerClassName="gap-3 px-4 pb-8 pt-2">
-        <View className="h-12 flex-row items-center gap-2 rounded-pill border border-line bg-surface-raised px-4">
-          <Icon name="search" size={20} color="inkMuted" />
-          <TextInput
-            accessibilityLabel="Buscar por nome ou matrícula"
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Nome ou matrícula"
-            className="flex-1 p-0 text-body text-ink"
-          />
-        </View>
-
-        <View className="h-11 flex-row items-center rounded-pill bg-surface-sunken p-1">
-          {TAB_LABELS.map((tab, index) => (
-            <Pressable
-              key={tab.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === tab.id }}
-              onPress={() => setActiveTab(tab.id)}
-              className={`h-9 flex-1 items-center justify-center rounded-pill px-2 ${activeTab === tab.id ? 'bg-surface-raised' : ''}`}
-              style={
-                activeTab === tab.id
-                  ? { boxShadow: '0 2px 6px rgba(11, 21, 51, 0.12)' }
-                  : undefined
-              }
-            >
-              <Text
-                className={`text-label-sm ${activeTab === tab.id ? 'text-ink' : 'text-ink-muted'}`}
+      <AppBar
+        title={target ? 'Multa em aberto' : 'Multas'}
+        subtitle={
+          target
+            ? `${target.studentName} · ${target.matricula}`
+            : fines.open.data
+              ? finesSubtitle(openFines)
+              : undefined
+        }
+        back={Boolean(target)}
+        large={!target}
+        onBack={() => {
+          pay.reset()
+          setTarget(null)
+        }}
+      />
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 24 }}
+      >
+        {target ? (
+          <>
+            <FineDetail fine={target} />
+            {pay.isError ? (
+              <Alert tone="danger" title="Não foi possível registrar">
+                {pay.error instanceof ApiError
+                  ? pay.error.message
+                  : 'Algo deu errado. Tente de novo.'}
+              </Alert>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {notice ? (
+              <Alert
+                tone="success"
+                icon="checkCircle"
+                action="Fechar"
+                onAction={() => setNotice('')}
               >
-                {tab.label}
-                {tab.id === 'paid' ? '' : ` (${counts[tab.id]})`}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <Text className="text-caption text-ink-muted">
-          {activeTab === 'collecting'
-            ? 'Livro ainda não devolvido: a multa sobe R$ 2,00 por dia útil. O pagamento só pode ser registrado depois da devolução.'
-            : activeTab === 'paid'
-              ? 'Pagamentos registrados no balcão, com quem recebeu. Fica no histórico do aluno.'
-              : 'Livro devolvido, multa congelada. Registre o pagamento só depois de receber no balcão.'}
-        </Text>
-
-        <View className="rounded-lg border border-line bg-surface-raised px-4">
-          {filteredRows.map((row, index) => (
-            <Pressable
-              key={`${row.name}-${row.detail}`}
-              onPress={() => router.push('/fine-payment')}
-              className={`min-h-[78px] flex-row items-center gap-3 py-3 ${index < filteredRows.length - 1 ? 'border-b border-line' : ''}`}
-            >
-              <View className="size-10 items-center justify-center rounded-pill bg-brand-soft">
-                <Text className="text-label-sm text-brand">{row.initials}</Text>
+                {notice}
+              </Alert>
+            ) : null}
+            <TextField
+              label="Nome ou matrícula"
+              icon="search"
+              value={search}
+              onChangeText={setSearch}
+              autoCapitalize="none"
+            />
+            <SegmentedTabs
+              items={FINE_TABS.map((item) => ({
+                label: tabLabel(
+                  item.label,
+                  fines.byStatus[item.status].data?.items.length,
+                ),
+              }))}
+              value={tab}
+              onChange={setTab}
+            />
+            <Text className="text-caption text-ink-muted">
+              {FINE_TAB_HINT[current.status]}
+            </Text>
+            {query.isPending ? (
+              <View
+                accessibilityLabel="Carregando multas"
+                className="items-center py-6"
+              >
+                <ActivityIndicator color={colors.brand} />
               </View>
-              <View className="min-w-0 flex-1 gap-1">
-                <Text className="text-label-sm text-ink" numberOfLines={1}>
-                  {row.name}
-                </Text>
-                <Text className="text-caption text-ink-muted" numberOfLines={2}>
-                  {row.detail}
-                </Text>
+            ) : query.isError ? (
+              <EmptyState
+                icon="alert"
+                title="Não foi possível carregar as multas"
+                text={
+                  query.error instanceof ApiError
+                    ? query.error.message
+                    : undefined
+                }
+                action={
+                  <Button icon="refresh" onPress={() => void query.refetch()}>
+                    Tentar de novo
+                  </Button>
+                }
+              />
+            ) : query.data.items.length === 0 ? (
+              <EmptyState
+                icon="coin"
+                title={
+                  search.trim()
+                    ? 'Nenhuma multa encontrada'
+                    : FINE_TAB_EMPTY[current.status]
+                }
+              />
+            ) : (
+              <View className="overflow-hidden rounded-lg border border-line bg-surface-raised">
+                {query.data.items.map((fine) => (
+                  <FineListRow
+                    key={fine.id}
+                    fine={fine}
+                    onPress={
+                      current.status === FINE_STATUS.open
+                        ? () => {
+                            pay.reset()
+                            setTarget(fine)
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
               </View>
-              <View className="items-end gap-0.5">
-                <Text
-                  className={`text-title ${row.tone === 'danger' ? 'text-danger' : row.tone === 'warning' ? 'text-warning' : 'text-success'}`}
-                >
-                  {row.amount}
-                </Text>
-                <Text className="text-micro text-ink-muted" numberOfLines={1}>
-                  {row.status}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
+            )}
+            <Text className="text-caption text-ink-muted">
+              O pagamento é feito presencialmente na biblioteca.
+            </Text>
+          </>
+        )}
       </ScrollView>
-
-      {afterPayment ? (
-        <View className="absolute bottom-3 left-4 right-4 flex-row items-center justify-center rounded-md bg-ink px-4 py-4">
-          <Text className="text-body-sm text-on-brand">
-            Pagamento de Marina registrado.
-          </Text>
+      {target ? (
+        <View
+          className="border-t border-line bg-surface-raised px-4 pt-3"
+          style={{ paddingBottom: Math.max(safe.bottom, 16) }}
+        >
+          <Button block icon="coin" onPress={() => setConfirming(true)}>
+            {`Registrar pagamento de ${formatCents(target.amountCents)}`}
+          </Button>
         </View>
       ) : null}
+      <ConfirmationSheet
+        visible={confirming && Boolean(target)}
+        title={`Recebeu ${formatCents(target?.amountCents ?? 0)} de ${firstName(target?.studentName ?? '')}?`}
+        description="A multa sai do app do aluno e o pagamento fica registrado com seu nome. Isso não pode ser desfeito pelo app."
+        confirmText={pay.isPending ? 'Registrando...' : 'Confirmar pagamento'}
+        cancelText="Ainda não recebi"
+        onCancel={() => setConfirming(false)}
+        onConfirm={confirmPayment}
+      >
+        <View className="gap-1 rounded-lg border border-line bg-surface p-3">
+          <Text className="text-caption text-ink">
+            {`Aluno: ${target?.studentName ?? ''} · ${target?.matricula ?? ''}`}
+          </Text>
+          <Text className="text-caption text-ink">
+            {`Livro: ${target?.bookTitle ?? ''}`}
+          </Text>
+          <Text className="text-caption text-ink">
+            {`Valor recebido: ${formatCents(target?.amountCents ?? 0)}`}
+          </Text>
+          <Text className="text-caption text-ink">
+            Onde: balcão, presencial
+          </Text>
+        </View>
+      </ConfirmationSheet>
     </View>
   )
 }

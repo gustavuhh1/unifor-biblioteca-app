@@ -1,60 +1,61 @@
 import { useRouter } from 'expo-router'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useLogout } from '@/features/auth/hooks/use-logout'
+import { useSession } from '@/features/auth/hooks/use-session'
 import { AppBar, Icon } from '@/shared/components'
+import { displayNameOf, initialsOfMe } from '../profile.format'
 
+// Perfil do bibliotecário (B25, RF-BAL-10): dados de GET /me, tema e Sair
+// (POST /auth/logout e depois o Firebase, RF-AUT-11).
 export function LibrarianProfileScreen() {
   const router = useRouter()
+  const { user } = useSession()
   const logout = useLogout()
+  if (!user) return null
 
   return (
     <View className="flex-1 bg-surface">
       <AppBar title="Perfil" back />
-      <View className="flex-1 px-5 pt-6">
-        <View className="items-center gap-2">
-          <View className="size-20 items-center justify-center rounded-pill bg-brand-soft">
-            <Text className="text-title-lg text-brand">AS</Text>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 24 }}>
+        <View className="items-center gap-2 py-4">
+          <View className="mb-3 h-[80px] w-[80px] items-center justify-center rounded-pill bg-brand-soft">
+            <Text className="text-stat text-brand">{initialsOfMe(user)}</Text>
           </View>
-          <Text className="text-title text-ink">Ana Souza</Text>
-          <Text className="text-body-sm text-ink-muted">Bibliotecária</Text>
-          <Text className="max-w-[240px] text-center text-caption text-ink-muted">
-            Balcão · Biblioteca (Praça Central)
-          </Text>
+          <Text className="text-title-lg text-ink">{displayNameOf(user)}</Text>
+          <Text className="text-body text-ink-muted">Bibliotecário(a)</Text>
+          {user.deskLabel ? (
+            <Text className="text-center text-body text-ink-muted">
+              {user.deskLabel}
+            </Text>
+          ) : null}
         </View>
-
-        <View className="mt-6 rounded-lg border border-line bg-surface-raised px-4">
+        <View className="overflow-hidden rounded-lg border border-line bg-surface-raised">
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/appearance')}
-            className="min-h-[76px] flex-row items-center gap-3 border-b border-line"
+            className="min-h-18 flex-row items-center gap-3 border-b border-line p-4"
           >
-            <View className="size-9 items-center justify-center rounded-md bg-surface-sunken">
-              <Icon name="moon" size={19} color="inkMuted" />
-            </View>
-            <View className="flex-1 gap-1">
+            <Icon name="moon" color="inkMuted" />
+            <View className="flex-1">
               <Text className="text-label text-ink">Aparência</Text>
               <Text className="text-caption text-ink-muted">
                 Claro, escuro ou igual ao celular.
               </Text>
             </View>
-            <Icon name="chevronRight" size={20} color="inkMuted" />
+            <Icon name="chevronRight" color="inkMuted" />
           </Pressable>
-
           <Pressable
             accessibilityRole="button"
-            onPress={() => logout.mutate()}
+            accessibilityState={{ busy: logout.isPending }}
             disabled={logout.isPending}
-            className="min-h-[60px] flex-row items-center gap-3"
+            onPress={() => logout.mutate()}
+            className="min-h-12 flex-row items-center gap-3 p-4"
           >
-            <View className="size-9 items-center justify-center rounded-md bg-danger-soft">
-              <Icon name="logout" size={19} color="danger" />
-            </View>
-            <Text className="text-label text-danger">
-              {logout.isPending ? 'Saindo…' : 'Sair'}
-            </Text>
+            <Icon name="logout" color="danger" />
+            <Text className="text-label text-danger">Sair</Text>
           </Pressable>
         </View>
-      </View>
+      </ScrollView>
     </View>
   )
 }
